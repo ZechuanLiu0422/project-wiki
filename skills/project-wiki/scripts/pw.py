@@ -420,6 +420,7 @@ def cli():
     sp.add_parser("register").add_argument("--target", action="store_true")
     sp.add_parser("scan", help="从标准输入定位可能的承诺、期限与撤销，不写入")
     p = sp.add_parser("review")
+    p.add_argument("--delta", action="store_true", help="定时增量复核")
     p.add_argument("--commitments-only", action="store_true",help="配合 --queue，仅将承诺候选放入待确认")
     p.add_argument("--brief", action="store_true", help="只看数量和错误，完整内容用 review")
     p.add_argument("--offset", type=int, default=0)
@@ -800,7 +801,6 @@ def cli():
         if a.cmd == "dismiss-batch":
             from intake import advance
 
-            guard(root, c, "sync")
             row = review.check_batch(
                 root, c, db, a.batch, a.review_project is not None, current=False
             )

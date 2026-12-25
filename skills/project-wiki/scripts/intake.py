@@ -142,7 +142,6 @@ def advance(db, key):
 
 
 def receipt(root, c, db, batch, page, i, automatic=False):
-    guard(root, c, "sync")
     row = check_batch(root, c, db, batch, automatic)
     d, body = validate(page, within(root, "knowledge/" + page).read_text())
     src = next(
@@ -150,10 +149,19 @@ def receipt(root, c, db, batch, page, i, automatic=False):
     )
     require(src and ("[^" + i + "]") in body, "需核实来源编号、批次和引用")
     verify_revision(src, row)
-    guard(root, c, "sync")
+    check_batch(root, c, db, batch, automatic)
     db.execute(
         "update batches set state='applied',receipt=? where id=?",
         (js([page, i, now()]), batch),
     )
-    advance(db, row["source"])
+    if row["source"].startswith("patrol:"):
+        import discovery
+        slot = discovery.ROW + row["source"].split(":", 1)[1]
+        entry = discovery.meta(db, slot)
+        entry["reading"] = "read"
+        entry.pop("revision")
+        entry["revision"] = discovery.key(entry)[:24]
+        discovery.save(db, slot, entry)
+    else:
+        advance(db, row["source"])
     return "已回读"

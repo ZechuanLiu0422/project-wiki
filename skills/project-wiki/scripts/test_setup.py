@@ -778,6 +778,43 @@ class Setup(unittest.TestCase):
         self.assertFalse(self.call(self.worker, "sources", "--refresh")["errors"])
         self.assertEqual(listing()["total"], 3)
 
+    def test_patrol_auto_update(self):
+        self.start("--no-git", "--apply")
+        cli = self.worker
+        prefix = ("--discovery-project", "test-a", "discover")
+        review = ("--review-project", "test-a")
+        self.call(self.helper, "set", "review", "on", "--mode", "safe")
+        self.call(cli, "discover", "--configure", "--apply", data=self.patrol_sample(auto_update=True))
+
+        def send(*items):
+            job = self.call(cli, *prefix, "--due")["jobs"][0]
+            data = dict(expected=job["expected"], result="complete", next=None, items=items,
+                        methods=job["methods"], count=len(items), detail="模拟命中")
+            return self.call(cli, *prefix, "--record", data=json.dumps(data))
+
+        entry = self.discovery_sample(in_scope="已核对工作群和订单号")
+        result = send(entry, self.discovery_sample(scope="unknown", state="candidate",
+                      terms=[], signal="weak"), self.discovery_sample(scope="outside"))
+        self.assertEqual(len(result["questions"]), 2)
+        packet = self.call(cli, *review, "review", "--delta")
+        self.assertEqual(len(packet["batches"]), 1)
+        batch = packet["batches"][0]
+        self.assertEqual(packet["scopes"][batch["source"]]["scope"], "room-7")
+        page = record("Topic", "投产").replace('    author: "human:owner"',
+              f'    x-pw-batch: "{batch["id"]}"\n    x-pw-revision: "r1"')
+        put = (*review, "put", "topics/new.md", "--expected", "new")
+        self.call(cli, *put, data=page.replace('"r1"', '"r2"'), code=2)
+        self.call(cli, *put, data=page)
+        self.call(cli, *review, "apply-batch", batch["id"], "topics/new.md", "e1")
+        jobs = self.call(cli, *prefix, "--due")["jobs"]
+        self.assertEqual(jobs[0]["tracked"], ["room-7"])
+        send(entry, dict(entry, scope="room-8/post-1"), dict(entry, scope="room-8/post-2"))
+        pending = self.call(cli, *review, "review", "--delta")["batches"]
+        self.assertEqual(len(pending), 2)
+        self.call(cli, "discover", "--pause", "--apply")
+        self.assertFalse(self.call(cli, *review, "review", "--delta")["batches"])
+        self.call(cli, *review, "dismiss-batch", pending[0]["id"], "--receipt", "旧权限", code=2)
+
     def test_discovery_scheduled_bounds(self):
         self.start("--no-git", "--apply")
         cli = self.worker
@@ -1667,7 +1704,9 @@ else:
         self.call(
             self.helper, "set", "review", "on", "--source", "allowed", "--mode", "safe"
         )
-        packet = run("review")
+        packet = run("review", "--delta")
+        self.assertTrue(packet["has_work"])
+        self.assertNotIn("work", packet)
         self.assertEqual(len(packet["batches"]), 1)
         batch = packet["batches"][0]
         self.assertEqual(batch["locator"]["root_ref"], "allowed")
@@ -1701,9 +1740,10 @@ else:
         result = run("review", "--receipt", "checked file, other excluded")
         self.assertEqual(result["last_review"]["pending"], 0)
         self.assertEqual(self.call(self.worker, "status")["backlog"], 1)
+        self.assertFalse(run("review", "--delta")["has_work"])
         src.write_text("new deadline")
         self.call(self.worker, "sync")
-        changed = run("review")["batches"][0]
+        changed = run("review", "--delta")["batches"][0]
         self.assertEqual(changed["related_pages"], ["topics/file.md"])
         task = record(
             "Task",
@@ -1722,9 +1762,12 @@ else:
         )
         from hashlib import sha256
 
+        self.assertEqual(run("review", "--delta")["tasks"], [])
+        from datetime import datetime, timedelta, timezone
+        deadline = (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat(timespec="seconds")
         update = ("put", "tasks/t.md", "--expected", sha256(task.encode()).hexdigest())
         revised = task.replace(
-            "state: doing", 'state: doing\nx-pw-due: "2026-12-16T10:00:00+08:00"'
+            "state: doing", f'state: doing\nx-pw-due: "{deadline}"'
         )
         run(*update, data=revised, code=2)
         evidence = (
@@ -1738,7 +1781,8 @@ else:
         )
         run(*update, data=revised + "\n改期。[^e2]\n[^e2]: 测试文件\n")
         run("apply-batch", changed["id"], "tasks/t.md", "e2")
-        self.assertEqual(run("review")["tasks"][0]["due"], "2026-12-16T10:00:00+08:00")
+        self.assertEqual(run("review")["tasks"][0]["due"], deadline)
+        self.assertEqual(run("review", "--delta")["tasks"][0]["urgency"], "48小时内")
         self.call(self.helper, "set", "sync", "off")
         self.assertFalse(run("review")["scopes"])
         self.call(self.helper, "set", "review", "off")

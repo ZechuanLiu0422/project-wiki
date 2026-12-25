@@ -66,7 +66,7 @@ def lookup(db, query="", state=None, offset=0, limit=20):
                 next_offset=end if end < len(result) else None, external_queries=0)
 
 
-def upsert(db, project, item, stamp, area=None):
+def upsert(db, project, item, stamp, area=None, policy=None):
     fields = {"kind", "account", "scope", "label", "locator", "reason", "state", "topics"}
     require(isinstance(item, dict) and fields <= item.keys()
             and item.keys() <= fields | {"terms", "version", "reading", "signal", "expected"},
@@ -103,11 +103,17 @@ def upsert(db, project, item, stamp, area=None):
                reason=text(item["reason"], 240), signal=signal, version=version,
                reading=reading, first_seen=old.get("first_seen", stamp), last_seen=stamp,
                topics=topics, terms=terms)
+    if policy and area.get("auto_update") and state == "confirmed" and version:
+        event, _ = event_key(policy, area, row)
+        if db.execute("select 1 from batches where id=?", (event,)).fetchone():
+            return sid, "duplicate"
     if changed:
         save(db, "discovery_history:" + key([sid, old["revision"]]), old)
     if area:
         row["topics"] = list(dict.fromkeys(topics + old.get("topics", [])))
         row["terms"] = list(dict.fromkeys(terms + old.get("terms", [])))
+    if not changed and state == "confirmed" and old.get("grant_generation"):
+        row.update(grant_generation=old["grant_generation"], grant_area=old["grant_area"])
     if state == "confirmed":
         row["verified_at"] = stamp
     row["revision"] = key(row)[:24]
@@ -124,7 +130,7 @@ def configure(root, c, db, args):
         policy = dict(basis=text(data["basis"], 300), areas={}, binding=binding(root),
                       generation=uuid4().hex)
         for area in data["areas"]:
-            require(isinstance(area, dict) and set(area) - {"learn_from"} ==
+            require(isinstance(area, dict) and set(area) - {"learn_from", "auto_update"} ==
                     {"name", "kind", "account", "boundary", "since", "terms", "learn"},
                     "请完整指定各类来源的检索边界")
             name = text(area["name"], 80)
@@ -132,6 +138,7 @@ def configure(root, c, db, args):
                     and type(area["learn"]) is bool, "范围重复或类型无效")
             require(area["kind"] != "private" or not area["learn"],
                     "私聊只用单独授权的检索词")
+            require(type(area.get("auto_update", False)) is bool, "自动接入须明确授权")
             text(area["account"])
             text(area["boundary"], 300)
             require("T" in area["since"] and date(area["since"]) < date(now())
@@ -151,6 +158,7 @@ def configure(root, c, db, args):
         save(db, POLICY, policy)
         if prior != policy:
             db.execute("delete from meta where k glob ?", (RUN + "*",))
+            db.execute("update batches set state='revoked' where source glob 'patrol:*' and state='pending'")
     return dict(project=c["project"], enabled=bool(policy), applied=args.apply,
                 areas=policy.get("areas", {}), schedule_created=False)
 
@@ -193,6 +201,11 @@ def jobs(db, policy, stamp):
             if row["state"] == "confirmed" and row["kind"] != "private":
                 learned.setdefault((row["account"], row["kind"]), set()).update(row["terms"])
     result = []
+    tracked = {}
+    if any(a.get("auto_update") for a in policy["areas"].values()):
+        for row in rows(db):
+            if row.get("grant_generation") == policy["generation"] and row["state"] == "confirmed":
+                tracked.setdefault(row["grant_area"], set()).add(row["scope"].split("/", 1)[0])
     for name, area in policy["areas"].items():
         start = date(area["since"])
         for mode in ("daily", "weekly"):
@@ -228,7 +241,8 @@ def jobs(db, policy, stamp):
                 job = dict(area=name, mode=mode, start=low.isoformat(), end=high.isoformat(),
                            terms=terms, cursor=None, methods=list(METHODS))
             result.append(dict(job, account=area["account"], kind=area["kind"],
-                               boundary=area["boundary"], error=prev.get("error"),
+                               boundary=area["boundary"], auto_update=area.get("auto_update", False),
+                               tracked=sorted(tracked.get(name, ())), error=prev.get("error"),
                                expected=key([policy["generation"], job, prev])))
     return result
 
@@ -284,6 +298,43 @@ def receipt(db, policy, stamp, payload):
     return area
 
 
+def event_key(policy, area, row):
+    loc = js({"area": area["name"], "generation": policy["generation"],
+              "scope": row["scope"], "locator": row["locator"]})
+    return key(["patrol:" + row["id"], loc, row["version"]]), loc
+
+
+def stage(db, policy, area, sid, stamp, proof):
+    """Attach a versioned pointer to this grant, never expand seed_sources."""
+    row = meta(db, ROW + sid)
+    source = "patrol:" + sid
+    event, loc = event_key(policy, area, row)
+    db.execute("update batches set state='superseded' where source=? and state='pending' and id<>?",
+               (source, event))
+    db.execute("insert or ignore into batches values(?,?,?,?,?,'pending',null)",
+               (event, source, stamp, loc, row["version"]))
+    save(db, "patrol_proof:" + event, text(proof, 240))
+    row.update(grant_generation=policy["generation"], grant_area=area["name"])
+    row.pop("revision")
+    row["revision"] = key(row)[:24]
+    save(db, ROW + sid, row)
+
+
+def grant(db, policy, batch):
+    loc = json.loads(batch["locator"])
+    area = policy["areas"].get(loc["area"], {})
+    row = meta(db, ROW + batch["source"].split(":", 1)[1], {})
+    proof = meta(db, "patrol_proof:" + batch["id"])
+    require(area.get("auto_update") and policy["generation"] == loc["generation"]
+            and row.get("state") == "confirmed" and proof
+            and row.get("grant_generation") == policy["generation"]
+            and row.get("grant_area") == area["name"]
+            and (area["account"], area["kind"]) == (row["account"], row["kind"])
+            and (row["scope"], row["locator"], row["version"]) ==
+                (loc["scope"], loc["locator"], batch["hash"]), "巡检授权或原件版本已变化")
+    return dict(area, scope=row["scope"], proof=proof, discovered=True)
+
+
 def arguments(sp):
     p = sp.add_parser("discover", help="项目来源目录、定时检索范围与分页进度")
     action = p.add_mutually_exclusive_group()
@@ -327,12 +378,33 @@ def run(root, c, db, args):
     require(isinstance(data, dict) and isinstance(data.get("items"), list)
             and len(data["items"]) <= 500, "每批最多 500 个来源")
     if fixed is not None:
-        area = receipt(db, guard(root, c, db, fixed), stamp, data)
+        policy = guard(root, c, db, fixed)
+        area = receipt(db, policy, stamp, data)
     else:
         require(set(data) == {"items"} and data["items"], "手动登记只接收来源条目")
         area = None
-    results = [upsert(db, project, item, stamp, area) for item in data["items"]]
+    results, questions = [], []
+    for item in data["items"]:
+        proof = item.pop("in_scope", None) if area and isinstance(item, dict) else None
+        sid, action = upsert(db, project, item, stamp, area, policy if area else None)
+        results.append((sid, action))
+        if action in ("skipped", "duplicate"):
+            continue
+        if not area:
+            if item["state"] == "excluded":
+                db.execute("update batches set state='revoked' where source=? and state='pending'",
+                           ("patrol:" + sid,))
+            continue
+        if not area.get("auto_update") and item["state"] == "confirmed":
+            continue
+        if item["state"] != "confirmed" or not proof:
+            questions.append(dict(id=sid, label=item["label"], reason=item["reason"],
+                                  issue="归属待确认" if item["state"] != "confirmed" else "范围待确认"))
+        elif item.get("version") and item["version"] != "removed":
+            stage(db, policy, area, sid, stamp, proof)
+        else:
+            questions.append(dict(id=sid, issue="缺少有效版本，先补查原件"))
     if fixed is not None:
         guard(root, c, db, fixed)
     require(config(root) == c, "配置已变化")
-    return dict(results=results, summary=summary(db))
+    return dict(results=results, summary=summary(db), questions=questions)

@@ -6,6 +6,7 @@ import project_skills
 import commitments
 import insights
 import directory
+import discovery
 from core import (
     HOME,
     ask,
@@ -83,6 +84,12 @@ def check_batch(root, c, db, batch, automatic, *, current=True):
         "select * from batches where id=? and state='pending'", (batch,)
     ).fetchone()
     require(row, "无此待处理项")
+    if row["source"].startswith("patrol:"):
+        guard(root, c, "review")
+        require(c["review"]["mode"] == "safe", "巡检来源未获写回权限")
+        discovery.grant(db, discovery.guard(root, c, db, c["project"]), row)
+        return row
+    guard(root, c, "sync")
     src = sources(c, automatic).get(row["source"])
     require(src, "来源不在授权范围")
     info = scope_info(root, c, src)
@@ -106,7 +113,7 @@ def check_batch(root, c, db, batch, automatic, *, current=True):
     return row
 
 
-def analyze(root, c, skills, *, stamp=None, on_page=None):
+def analyze(root, c, skills, *, stamp=None, on_page=None, delta=False):
     files, errors = collect(within(root, "knowledge"))
     stamp = stamp or date(now())
     tasks, gaps, observations, facts = [], [], defaultdict(dict), defaultdict(dict)
@@ -140,6 +147,8 @@ def analyze(root, c, skills, *, stamp=None, on_page=None):
         for s in by_id.values():
             if s.get("x-pw-batch"):
                 links[s["x-pw-batch"]].add(n)
+        if delta and d["type"] != "Task":
+            continue
         state_now = phase(d, stamp)
         if state_now == "pending":
             gaps.append({"page": n, "reason": "业务适用范围待核实"})
@@ -192,7 +201,7 @@ def analyze(root, c, skills, *, stamp=None, on_page=None):
                 )
                 if not d.get("x-pw-next"):
                     gaps.append({"page": n, "reason": "缺少下一步"})
-        if state_now != "active" and not d.get("x-pw-work"):
+        if delta or (state_now != "active" and not d.get("x-pw-work")):
             continue
         for i, fact in enumerate(d.get("x-pw-facts", [])):
             if fact_phase(d, fact, stamp) != "active":
@@ -237,6 +246,8 @@ def analyze(root, c, skills, *, stamp=None, on_page=None):
         ):
             observations["skill", name] = work_rows
     tasks.sort(key=lambda t: due_order(t["due"]).timestamp() if t["due"] else float("inf"))
+    if delta:
+        return tasks, gaps, [], errors, links, {}
     for t in tasks:
         item = t["scope"].get("item")
         if item and item not in roles:
@@ -286,8 +297,10 @@ def analyze(root, c, skills, *, stamp=None, on_page=None):
 
 def review(root, c, db, a):
     auto = a.review_project is not None
-    view = project_skills.inspect(root, db)
-    skills = project_skills.known(view)
+    delta = getattr(a, "delta", False)
+    require(not delta or (auto and not a.queue), "增量仅限定时复核，不批量排队")
+    view = None if delta else project_skills.inspect(root, db)
+    skills = set() if delta else project_skills.known(view)
     promises = commitments.Review()
     snapshot = insights.Snapshot(date(now()))
 
@@ -297,9 +310,10 @@ def review(root, c, db, a):
             snapshot.observe(name, d, body)
 
     tasks, gaps, candidates, errors, links, context = analyze(
-        root, c, skills, on_page=observe
+        root, c, skills, on_page=observe, delta=delta
     )
-    _, work = work_plan(root, c, db)
+    if not delta:
+        _, work = work_plan(root, c, db)
     scopes, batches = {}, []
     blocked = 0
     related = defaultdict(set)
@@ -341,14 +355,57 @@ def review(root, c, db, a):
                     "related_pages": sorted(related[key, row["locator"]]),
                 }
             )
+    if c.get("review", {}).get("enabled") and meta(db, discovery.POLICY, {}):
+        guard(root, c, "review")
+        policy = discovery.guard(root, c, db, c["project"])
+        for row in db.execute("select * from batches where source glob 'patrol:*' and state='pending'"):
+            key = row["source"]
+            try:
+                scopes[key] = discovery.grant(db, policy, row)
+            except ValueError as exc:
+                errors.append(str(exc))
+                blocked += 1
+                continue
+            batches.append(dict(id=row["id"], at=row["at"], hash=row["hash"], source=key,
+                                locator=json.loads(row["locator"]),
+                                related_pages=sorted(related[key, row["locator"]])))
     batches.sort(key=lambda b: (not b["related_pages"], b["at"], b["id"]))
     require(a.offset >= 0, "偏移不能为负")
     end = a.offset + 50
+    visible = {b["source"] for b in batches[a.offset:end]}
+    scopes = {k: v for k, v in scopes.items() if not k.startswith("patrol:") or k in visible}
     if a.queue or a.receipt is not None:
         require(config(root) == c and not errors, "请先核对复核范围与异常")
         if auto:
             authorize(root, c, a)
     actions = promises.proposals(db, gaps, a.queue, allow_close=not auto)
+    if a.receipt is not None:
+        require(a.receipt.strip(), "需要复核依据及未查范围")
+        save(
+            db,
+            "last_review",
+            {
+                "at": now(),
+                "receipt": a.receipt,
+                "pending": len(batches) + blocked,
+                "blocked": blocked,
+                "automatic": auto,
+            },
+        )
+    if delta:
+        urgent = {"今日到期", "已到期", "48小时内"}
+        page = batches[a.offset:end]
+        affected = {n for batch in page for n in batch["related_pages"]}
+        due = [t for t in tasks if t["urgency"] in urgent or t["page"] in affected]
+        reminders = [r for r in actions if r["urgency"] in urgent]
+        return dict(
+            project=c["project"], mode=c["review"]["mode"], scopes=scopes,
+            sync_enabled=c["sync"]["enabled"], errors=errors,
+            pending_batches=len(batches) + blocked, blocked_batches=blocked,
+            next_offset=end if end < len(batches) else None, batches=page,
+            tasks=due, commitments=reminders,
+            has_work=bool(page or due or reminders or errors or blocked),
+        )
     proposals = []
     # Retain decisions made before separators in pattern keys were normalized.
     previous_skills = {
@@ -386,19 +443,6 @@ def review(root, c, db, a):
                 item["refs"],
                 revision,
             )
-    if a.receipt is not None:
-        require(a.receipt.strip(), "需要复核依据及未查范围")
-        save(
-            db,
-            "last_review",
-            {
-                "at": now(),
-                "receipt": a.receipt,
-                "pending": len(batches) + blocked,
-                "blocked": blocked,
-                "automatic": auto,
-            },
-        )
     return dict(
         project=c["project"],
         mode=(
