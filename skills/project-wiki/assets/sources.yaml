@@ -1,0 +1,26 @@
+project: null
+timezone: Asia/Shanghai
+seed_sources: []
+discovery:
+  directory: true
+  scope: authorized_only
+  ambiguous: hold_for_review
+sync:
+  enabled: false
+  on_resume: true
+  before_action: true
+  poll_minutes: 30
+  overlap_minutes: 10
+  reconcile: daily
+maintenance:
+  cadence: weekly
+  enabled: true
+  full_interval_days: 7
+  repair_mode: safe
+review:
+  enabled: false
+  mode: report_only
+  sources: []
+notify:
+  urgent: local_private
+  routine: next_session

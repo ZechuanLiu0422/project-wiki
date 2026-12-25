@@ -1,0 +1,6 @@
+interface:
+  display_name: "Project Wiki"
+  short_description: "建立可追溯的项目知识库，持续发现来源，提问时回查原件并更新知识"
+  default_prompt: "请用 $project-wiki 为当前项目建立知识库并全量接手，保留我的文件和分类，新建时把工作区放在 agent/。先问清项目、可查来源和是否需要定期发现新来源，再一次完成深度检索、关联分析、知识写回与问答验收。遇到能自行补查的缺口直接继续。"
+policy:
+  allow_implicit_invocation: true

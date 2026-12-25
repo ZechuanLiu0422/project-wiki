@@ -1,0 +1,14 @@
+# Local runtime and project material never go into the skill distribution.
+/.workspace/
+/.agents/
+/knowledge/
+/work/
+/dist/
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.sqlite*
+*.log

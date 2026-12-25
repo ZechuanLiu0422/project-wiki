@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project Wiki 视图导览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172f39;background:#faf8ef;font:clamp(16px,1.45vw,23px)/1.6 system-ui,sans-serif}main{width:min(91%,1280px);margin:auto;min-height:100svh;display:flex;flex-direction:column}header,footer,nav,.row{display:flex;align-items:center;gap:12px}header,footer{justify-content:space-between;padding:2vh 0;border-bottom:1px solid #ccd3cb}footer{border-top:1px solid #ccd3cb;border-bottom:none}button{font:inherit;font-size:.86em;color:inherit;cursor:pointer;background:transparent;border:1px solid #bac7bf;border-radius:24px;padding:.45em 1em}button:hover,.on{background:#172f39;color:white}button:disabled{opacity:.3;cursor:default}section{margin:auto 0;padding:3vh 0}small,code{font:600 .78em/1.6 monospace;color:#17654c}h1{font-size:clamp(30px,3.65vw,58px);letter-spacing:-.045em;line-height:1.2;margin:.25em 0 .36em}p{margin:.4em 0;color:#486068}.stage{margin:3vh 0;display:grid;grid-template-columns:1fr 1fr;gap:4%;align-items:center}.art{background:radial-gradient(#adcabe 1px,transparent 1px) 0 0/18px 18px,#e4f1e9;border-radius:24px;overflow:hidden}svg{display:block;width:100%;max-height:47vh}article{padding:.65em 0;border-bottom:1px solid #d6dcd3}article:last-child{border:0}article b{display:block}article span{font-size:.91em;color:#465e66}aside{border-left:5px solid #f77c40;padding:.4em 1em;font-weight:600}nav{flex-wrap:wrap}strong{letter-spacing:-.03em}i{display:inline-block;width:12px;height:12px;background:#ff8046;margin-right:8px;border-radius:3px;transform:rotate(15deg)}#count{font: bold 16px monospace}progress{accent-color:#177453;width:17vw}code{overflow-wrap:anywhere} @media(max-width:760px){header{display:block}nav{margin-top:10px;gap:5px}button{padding:.4em .7em}.stage{display:block}.art{margin-bottom:14px}svg{max-height:32vh}progress{display:none}footer small{display:none}}
+@media(min-width:761px){body{font-size:clamp(15px,min(1.45vw,2.25vh),23px)}section{padding:1vh 0}.stage{margin:1.6vh 0}article{padding:.43em 0}svg{max-height:44vh}h1{font-size:min(3.65vw,6vh)}} .mapnav{flex-wrap:wrap}.mapnav b{font-size:1.4em;margin-right:auto}.canvas svg{max-height:58vh}.canvas{margin:1.4vh 0;overflow:auto}@media(max-width:900px){.canvas svg{min-width:980px;max-height:none}.mapnav b{width:100%}.canvas:before{content:"左右滑动查看完整架构图";font-size:14px}} .maint b{margin-right:auto}.maint{gap:6px;margin-bottom:1.5vh}.matrix{display:grid;gap:1.2vh;margin:3vh 0}.matrix button{display:grid;grid-template-columns:14% 17% 33% 36%;align-items:center;text-align:left;border-radius:14px;padding:1em;font-size:1em;background:white}.matrix button:hover{background:#e4f1e9;color:#172f39}.matrix em{background:#bcf0d5;border-radius:8px;font-style:normal;width:fit-content;padding:.2em .5em;font-size:.87em}.matrix button:nth-child(n+3) em{background:#ffcfac}@media(max-width:950px){.matrix button{grid-template-columns:1fr 1fr;gap:6px}.matrix span,.maint b{grid-column:1/-1;width:100%}} </style>
+<main><header><strong><i></i>Project Wiki</strong><nav id="tabs"></nav></header><section id="page"></section><footer><div class="row"><span id="count"></span><progress max="13"></progress></div><small>虚构案例 · 星舟样机交付　 /　键盘 ← → 翻页</small><div class="row"><button id="prev">← 上一页</button><button id="next" class="on">下一页 →</button></div></footer></main>
+<script>
+const $=s=>document.querySelector(s),ink='#172f39',mint='#98e2bb',gold='#ffad76',white='#fffef8'
+function box(x,y,w,h,t,s='',c=white){return `<g transform="translate(${x} ${y})"><rect x="4" y="5" width="${w}" height="${h}" rx="12" fill="${ink}"/><rect width="${w}" height="${h}" rx="12" stroke="${ink}" stroke-width="2" fill="${c}"/><text x="${w/2}" y="${h/2+(s?-4:7)}" font-weight="700" font-size="21">${t}</text>${s?'<text x="'+w/2+'" y="'+(h/2+24)+'" font-size="17">'+s+'</text>':''}</g>`}
+const line=(x,y,a,b)=>`<path d="M${x} ${y} L${a} ${b}" stroke="${ink}" stroke-width="2.5" marker-end="url(#end)"/>`
+const stack=(...a)=>a.map(([t,s,c],j)=>box(55+j*22,20+j*125,405,88,t,s,c)+(j<2?line(260,113+j*125,260,139+j*125):'')).join('')
+const folder=(a,b,c)=>`<path d="M60 283V89Q60 73 76 73H207L240 108H455Q470 108 470 124V283Z" fill="${gold}" stroke="${ink}" stroke-width="3"/>`+box(100,33,330,85,a,'',white)+box(86,105,358,78,b,'',mint)+`<path d="M32 173H498L469 347H61Z" fill="#ff9253" stroke="${ink}" stroke-width="3"/><text x="265" y="268" font-size="28" font-weight="800">${c}</text>`
+let n=location.hash==='#maintenance'?7:location.hash==='#architecture'?4:0,k=0
+const branches=[
+['空目录','项目叫什么？这次要完成什么？可以去哪里找资料？','“星舟项目，要交付 20 台样机。先用我的口述和项目群。”','从你给的目标开始，缺少原件的说法会标明来自口述。'],
+['已有资料','我读了报价表和会议纪要，里面都有 X7。这是星舟的样机交付吗？','“对，X7 是内部编号。再查飞书项目群和交付邮箱，不查私聊。”','确认后沿用原来的文件分类，在旁边新建 agent/。'],
+['已有 Wiki','我找到了原来的项目配置。继续上次没查完的邮件，还是扩大范围？','“沿用原范围，把缺的附件补齐。”','保留项目编号、布局和开关，从已记录的进度继续。']]
+const pages=[
+['换个人接手，也能说清下一步','Project Wiki 是给 Codex 用的技能。它把散落的资料整理成一份能接着用的项目记录。',()=>folder('邮件 · 客户的要求','纪要 · 工厂的回复','星舟 / 交付进度'),[['你问「周五能交吗？」','翻到群里一句“周五可以”，还要弄清是谁说的、答应了什么。'],['它会把两件事分开','工厂确认周五能发货。客户是否接受这个安排，还在等回复。'],['再开一次对话','同事拿到有权查看的工作区，也能找到依据，知道接下来该问谁。']],'用一个虚构案例，看看这句回答是怎么来的。'],
+['拿到 GitHub 链接，先装一次','把链接发给 Codex，再回到平时存项目资料的文件夹。',()=>stack(['GitHub','复制完整仓库链接'],['本机安装','python3 -B install.py',gold],['打开你的项目文件夹','在新对话里调用 $project-wiki',mint]),[['① 把这句话给 Codex','“请把〈GitHub 仓库链接〉下载到长期保留的位置，在仓库里运行 <code>python3 -B install.py</code>。”'],['② 打开业务项目目录','安装会创建指向源码的链接，请保留源码目录。技能没显示时重开 Codex。'],['③ 在新对话里说','<code>$project-wiki</code> 帮我建立项目知识库，全量接手这个项目。']],'安装一次就够了。每个项目在自己的文件夹里单独搭建。'],
+['打开文件夹，它会先看里面有什么','点选一种起点，看看第一轮对话有什么不同。',()=>folder(...[['还没有文件','先说目标','新项目'],['X7 报价表','交付会议纪要','原件留在原处'],['已有配置','上次阅读进度','继续接手']][k]),[], '确认项目和范围后才开始搭建、外查。也可以说「只用本地资料」或「只搭空架」。'],
+['找到资料后，怎么知道接手成功了？','从一个项目名出发，沿着编号、回复和附件，把事情的来龙去脉查清楚。',()=>stack(['飞书项目群','“星舟这批按 X7 跟进”'],['用 X7 找到邮件附件','工厂确认周五可发货',mint],['再查后续回复','客户接受了吗？仍缺回信',gold]),[['先试读','按授权逐个检查账号和渠道，用一条已知消息验证能否读到正文。能找到群名只算发现入口。'],['逐批核对','把群聊、会议、邮件串起来。若两份排期冲突，先查后续更正，仍无法判断再问你。'],['换个角度验收','先用原件出题，再只靠工作区回答并试做下一步。核对已授权范围，列出未读附件和受影响的结论。']],'完整接手要通过覆盖检查和续办验证。有资料读不到，就说明完成了哪部分。'],
+[],[],[],
+[],[],[],[],[],[]]
+const modes=['总览','日常对话','本地自检','外部巡检','定期复核','写回示例']
+const routines=[
+['你问「周一能发吗？」','日常对话','项目里直接提问','先读本地简报','找 X7 事项、待办和引用','按授权回查原件','核对新回复、附件和更正','合并到原事项','保留旧安排，标出新要求',
+'什么时候触发？','新对话开工先看本地简报。问进度、续办或准备交付时，再按问题查最新证据，无需重喊技能名。',
+'查到客户邮件后','核对发件人和批次。客户要求周一发货，但工厂只确认过周五。可写时更新事项，保留“工厂待确认”。',
+'你可以限制范围','说“只看本地”限制查询渠道。说“只报告”禁止写回。缺附件时会说明哪些判断受影响。',
+'常规可写对话会记下已核实的变化。允许这次查邮箱，不会自动开启后台读信。'],
+['没有人提问，谁检查文件？','本地自检','新项目默认安排','每周一 11:00','按项目时区运行本地全检','检查本地记录','引用、文件、成果、项目技能','留下检查结果','安全修复或列出待查问题',
+'什么时候触发？','新项目搭建时先试检、登记，再核对 Codex 计划和下次运行。旧项目沿用原设置，暂停或未排期时不会自动跑。',
+'发现排期表变了','比对已登记原件的文件指纹。即使文件名没变，也能提示需要重读。原表留在原处。',
+'哪些能自动处理？','默认只做允许的本地安全修复，其他问题留待核实。也可设为仅报告。不会打开邮箱、判断交期或运行项目技能。',
+'周检通过，只说明本地检查完成。客户周四发来的改期邮件，仍要通过获准渠道查证。'],
+['新邮件藏在陌生标题下，怎么找到？','外部巡检','默认关闭 · 单独授权','每天 11:00','周一同时补查历史遗漏','在授权范围内查找','项目别名、编号、人员和回复','登记到来源目录','入口、关联理由、阅读状态',
+'你先划定范围','例如“每天查工作邮箱里本月以来的 X7 邮件，周一补查遗漏”。确认账号、内容类型、历史起点和排除项，验证后单独排期。',
+'发现《排期调整》','标题没写星舟，获准读取的片段里出现 X7。记录邮件位置和关联依据，证据弱就标为候选，打不开就标为受阻。',
+'下一步由谁核实？','日常提问时可沿目录查原件。定期复核只能查自身获准的范围，新发现的入口不会自动加入。',
+'确认邮件属于项目，和读完邮件、确认交期是三件事。巡检本身不改业务结论。'],
+['想让 AI 定时跟进交期，怎么开？','定期复核','默认关闭 · 单独授权','按你选的频率运行','例如每小时一次，仅限本项目','核对待办与证据','可只看本地，也可另授权查原件','按模式处理','只出报告，或有限写回',
+'① 先定时间和项目','例如“每小时复核星舟待办，先只看本地、只报告”。独立计划到点运行，不继承日常对话权限。',
+'② 再定能读什么','外查须单独指定已绑定、已验证并开启查新的来源。只允许发现变化时，邮件仍待查。同步暂停后只看本地。',
+'③ 再定能写什么','report_only 只读。另同意 safe 后，可写有依据的私有知识、更新已登记任务、记录待确认项。不会新建正式任务、发信或提交审批。',
+'即使已经授权读到客户新要求，选择“只报告”时，工作区里的原结论仍保持不变。'],
+['一封改期邮件，最终改了哪里？','写回示例','模拟 · 已允许写回','周二 · 工厂邮件','X7 可以周五发货','周四 · 客户回信','请改到下周一发货','当前 · 两个事实并存','客户要求周一，工厂尚未确认',
+'来源记录　｜　查到了哪里','对话中登记邮件位置、时间和阅读范围。若只读到部分回复，就保留缺口，不能声称已查全。',
+'事项页　｜　发生了什么变化','读原页，保留工厂周二的承诺，补入客户周四的要求、出处和影响。合并后重读，核对日期和角色。',
+'已有待办　｜　还要做什么','小林的跟进任务链接到该事项，下一步是核实工厂能否改期。没有确认回信就保留待确认，不把排期草稿当成已发版本。',
+'下一次对话从简报找到这件事，再查有没有新回复。没有新证据就不重复写，也不把旧要求说成最终决定。']]
+function maintenance(i){
+let top=`<nav class="maint"><b>03　如何维护</b>${modes.map((t,j)=>`<button class="${i===j?'on':''}" onclick="go(${7+j})">${t}</button>`).join('')}</nav>`
+if(!i)return top+`<h1>客户发来改期邮件，谁会更新项目？</h1><p>选择一行，看看这条路径能走到哪一步。四种方式独立运行。</p><div class="matrix">${[['日常对话','默认响应','你问进度、续办或做交付','按授权查原件，核实后写回'],['本地自检','新项目默认','每周一 11:00','检查本地记录，不读新邮件'],['外部巡检','单独授权','每天 11:00，周一补查历史','登记新来源，业务结论不变'],['定期复核','单独授权','按你选的时间','可只报告，另授权后才写回']].map(([a,b,c,d],j)=>`<button onclick="go(${8+j})"><b>${a}</b><em>${b}</em><span>${c}</span><span>${d}　→</span></button>`).join('')}</div><aside>时间按新项目所在时区显示，旧项目保留原设置。后台计划要核对排期和实际运行记录，开启开关不代表已经执行。</aside>`
+let [title,label,state,a,b,c,d,e,f,...r]=routines[i-1]
+return top+`<h1>${title}</h1><small>${label}　/　${state}　·　星舟模拟案例</small><div class="stage"><div class="art"><svg viewBox="0 0 530 380" fill="${ink}" text-anchor="middle"><defs><marker id="end" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z"/></marker></defs>${stack([a,b],[c,d,gold],[e,f,mint])}</svg></div><div>${[0,2,4].map(j=>`<article><b>${r[j]}</b><span>${r[j+1]}</span></article>`).join('')}</div></div><aside>${r[6]}</aside>`
+}
+function architecture(step){
+const nodes=[
+[18,113,204,134,'① 授权原件','群聊 · 纪要 · 邮件','本地报价和排期表','原文件留在原处'],
+[268,113,224,134,'② 来源目录','记录入口和关联理由','标明已读、未读、受阻','按编号串起不同渠道'],
+[538,113,252,134,'③ 回到原件核实','对照时间、发件人和权限','追查附件和后续更正','分清要求、承诺和决定'],
+[836,113,344,134,'④ 同一事项 · knowledge/','项目背景 → X7 样机交付','原安排 → 变更原因 → 当前结论','每条结论附出处和核实时间'],
+[836,292,344,103,'人员与待办 · people / tasks','谁负责 → 等谁回复 → 下一步','正式任务需本人授权'],
+[538,292,252,103,'⑤ 交接与续办','新对话读取简报和事项','回答进展、依据与缺口'],
+[268,292,224,103,'成果 · work/','按需生成排期表','登记版本和输入依据'],
+[18,292,204,103,'方法 · 项目技能','复用制作步骤','实际数据取自原件']]
+let focus=[[0,1,2],[2,3,4],[4,5,6,7]][step]
+let cards=nodes.map(([x,y,w,h,t,...lines],j)=>`<g transform="translate(${x},${y})"><rect width="${w}" height="${h}" rx="14" stroke="${focus.includes(j)?'#167453':'#afc7bf'}" stroke-width="2" fill="${focus.includes(j)?'#bcf0d5':'#fffef8'}"/><text x="${w/2}" y="30" font-size="20" font-weight="700">${t}</text>${lines.map((l,i)=>`<text x="${w/2}" y="${59+i*27}" font-size="17">${l}</text>`).join('')}</g>`).join('')
+let arrows=['M222 180H262','M492 180H532','M790 180H830','M1008 247V286','M836 344H796','M538 344H498','M222 344H262','M665 292V253'].map(d=>`<path d="${d}" fill="none" stroke="#17654c" stroke-width="2.6" marker-end="url(#arr)"/>`).join('')
+return `<div class="row mapnav"><b>02　工作区架构</b>${['找全线索','核实变化','交接续办'].map((t,i)=>`<button class="${i===step?'on':''}" onclick="go(${i+4})">${t}</button>`).join('')}</div><div class="canvas"><svg viewBox="0 0 1200 476" text-anchor="middle" fill="#172f39" font-size="18"><defs><marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#17654c"/></marker></defs>
+<rect x="18" y="6" width="1162" height="56" rx="13" fill="#172f39"/><text x="599" y="41" fill="white" font-size="20">项目入口　AGENTS.md　→　规定可读范围、写入位置和核实要求　｜　README.md　→　导航到各页</text>
+<path d="M1008 113V86H120V108" fill="none" stroke="#ad481e" stroke-width="2.5" stroke-dasharray="7 4" marker-end="url(#arr)"/><rect x="320" y="68" width="531" height="35" fill="#faf8ef"/><text x="585" y="92" fill="#9b4219" font-weight="bold">问最新进度时，沿事项引用和来源目录重查原件</text>
+${arrows}${cards}<text x="725" y="276" font-size="16" fill="#17654c">追问查新</text><text x="908" y="276" font-size="16" fill="#17654c">关联分工</text>
+<rect x="18" y="410" width="1162" height="59" rx="12" fill="#e4ece7"/><text x="599" y="435">.workspace/　保存授权范围、阅读进度和检查记录，供下次继续</text><text x="599" y="459" font-size="17">本地自检 → 发现断链、缺页和文件变化　　　另行授权的外部巡检 → 把新线索补到 ②</text></svg></div>
+<aside>${['星舟群里提到 X7，AI 用编号找到一封标题没有项目名的邮件。附件打不开，就保留“未读”，让接手人知道还缺哪份证据。','周二工厂说“周五能发”，周四客户要求“改到周一”。两封邮件指向同一批货。保留旧承诺，新增客户要求，把“工厂能否改期”列为待确认。','同事问“周一能发吗？” AI 查到周四仍没有工厂回信，答“客户要求周一，小林还在等工厂确认”。能回查两封邮件，也知道排期表只能先做草稿。'][step]}</aside>`
+}
+function draw(){
+let [title,sub,pic,items,tip]=pages[n],part=n<4?0:n<7?1:2
+$('#tabs').innerHTML=['如何开始','原理如何','如何维护'].map((x,j)=>`<button class="${j===part?'on':''}" onclick="go(${[1,4,7][j]})">0${j+1}　${x}</button>`).join('')
+let choices=''
+if(n===2){choices='<nav>'+branches.map(([x],j)=>`<button class="${j===k?'on':''}" onclick="k=${j};draw()">${x}</button>`).join('')+'</nav>';let [,a,b,c]=branches[k];items=[['AI 先问',a],['你可以说',b],['接下来',c]]}
+$('#page').innerHTML=part===2?maintenance(n-7):part===1?architecture(n-4):`<small>PROJECT WIKI　/　星舟样机交付 · 模拟演示</small><h1>${title}</h1><p>${sub}</p><div class="stage"><div class="art"><svg viewBox="0 0 530 380" fill="${ink}" text-anchor="middle"><defs><marker id="end" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z"/></marker></defs>${pic()}</svg></div><div>${choices+items.map(([a,b])=>'<article><b>'+a+'</b><span>'+b+'</span></article>').join('')}</div></div><aside>${tip}</aside>`
+$('#count').textContent=String(n+1).padStart(2,'0')+' / '+pages.length;$('progress').value=n+1;$('#prev').disabled=!n;$('#next').textContent=n===pages.length-1?'回到首页 ↺':'下一页 →'
+}
+function go(i){n=Math.max(0,i%pages.length);draw();window.scrollTo(0,0)}
+$('#prev').onclick=()=>go(n-1);$('#next').onclick=()=>go(n+1);onkeydown=e=>{if(e.key==='ArrowRight')go(n+1);if(e.key==='ArrowLeft')go(n-1)};draw()
+</script></html>
